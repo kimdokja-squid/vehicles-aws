@@ -1,39 +1,57 @@
+from flask import Flask, request, jsonify, send_from_directory
+from flask_cors import CORS  # Import Flask-CORS
 import io
-from flask import Flask, request, jsonify
-from flask_cors import CORS
-from PIL import Image
+import cv2
+import os
 from ultralytics import YOLO
+from PIL import Image
+import numpy as np
 
-app = Flask(__name__)
-CORS(app)
+app = Flask(__name__, static_folder='.')
+CORS(app)  # Enable CORS for all routes (default behavior)
 
-MODEL_PATH = "./runs/detect/train/weights/best.pt"
-model = YOLO(MODEL_PATH)
+# Load your model (only once at startup)
+model = YOLO('best.pt')
 
-@app.route("/predict", methods=["POST"])
+def detect_objects(image_bytes):
+    try:
+        img = Image.open(image_bytes)
+        img_np = np.array(img)
+        img_cv = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
+        results = model.predict(source=img_cv)
+        detections = []
+        for result in results:
+            for box in result.boxes:
+                class_id = int(box.cls)
+                confidence = float(box.conf)
+                x1, y1, x2, y2 = map(int, box.xyxy[0])
+                detections.append({
+                    'class': result.names[class_id],
+                    'confidence': confidence,
+                    'bbox': [x1, y1, x2, y2]
+                })
+        return detections
+    except Exception as e:
+        print(f"Error during detection: {e}") # Print the exception for debugging
+        return []
+
+@app.route('/predict', methods=['POST'])
 def predict():
-    if "image" not in request.files:
-        return jsonify({"error": "No image uploaded"}), 400
+    if 'image' not in request.files:
+        return jsonify({'error': 'No image provided'}), 400
 
-    file = request.files["image"]
-    image = Image.open(io.BytesIO(file.read())).convert("RGB")
+    image_file = request.files['image']
+    try:
+        image_bytes = io.BytesIO(image_file.read())
+        detections = detect_objects(image_bytes)
+        return jsonify({'detections': detections}), 200
 
-    results = model.predict(source=image, verbose=False)
-    detections = []
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
 
-    for box in results[0].boxes:
-        x1, y1, x2, y2 = box.xyxy[0].tolist()
-        cls_id = int(box.cls[0])
-        conf = float(box.conf[0])
-        class_name = model.names[cls_id]
+@app.route('/', methods=['GET'])
+def index():
+    return send_from_directory('.', 'index.html') # Serve index.html
 
-        detections.append({
-            "bbox": [x1, y1, x2, y2],
-            "class": class_name,
-            "confidence": conf
-        })
-
-    return jsonify({"detections": detections})
-
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+if __name__ == '__main__':
+    app.run(debug=True, host='0.0.0.0', port=int(os.environ.get("PORT", 5000)))

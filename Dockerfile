@@ -1,15 +1,22 @@
-FROM python:3.11-slim
+#FROM python:3.7.5
+FROM python:3.7-slim-bullseye
 
-WORKDIR /app
+COPY . /home/user
+WORKDIR /home/user
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN apt-get update && apt-get -y install python3-pip libgl1 libglib2.0-0
+RUN pip3 install --upgrade pip
+RUN pip3 install numpy
+RUN pip3 install flask
+RUN pip3 install flask_cors
+RUN pip3 install ultralytics
 
-COPY download_dataset.py .
-COPY train_model.py .
-COPY predict.py .
-COPY app.py .
-
+# Expose port 5000 for the Flask app
 EXPOSE 5000
 
-CMD ["python", "app.py"]
+# Define the environment variable for Flask
+ENV FLASK_APP=app.py
+ENV FLASK_RUN_HOST=0.0.0.0
+
+# Run the Flask app
+CMD ["flask", "run"]
